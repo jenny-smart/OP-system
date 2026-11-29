@@ -7,7 +7,8 @@
 - 之後由 op-system 改，push 到 main 後 GitHub Actions（sync-to-tool-system.yml）自動同步到 tool-system。
 - 目前總表、訂購日期付款彙總、保留單業績是雙重表頭（上方月份、下方副標題）。
 2026-11-26 版本 2026-11-26-data-sync-v1：
-- 手動更新完，dashboard_data 自動推到 GitHub 的 op-system 與 tool-system（op_data_sync.py，需 secrets TOOL_SYSTEM_SYNC_TOKEN）。
+- 手動更新完，dashboard_data 自動推到 GitHub 的 tool-system（op_data_sync.py，需 secrets TOOL_SYSTEM_SYNC_TOKEN）。
+2026-11-29：手動更新不再推回 op-system 自己的 repo，避免 app 重新載入、一直要求 GitHub 重新授權。
 """
 import json
 import os
@@ -79,7 +80,13 @@ def _sync_after_update() -> None:
         token = st.secrets.get("TOOL_SYSTEM_SYNC_TOKEN")
     except Exception:
         token = None
-    result = op_data_sync.push_dashboard_data(token=token, message="Sync performance report data (op-system 手動更新)")
+    # 2026-11-29：手動更新只推到 tool-system。推回 op-system 自己的 repo 會讓 Streamlit 偵測到新 commit
+    # 而重新載入 app，又跳出 GitHub 重新授權；op-system 這邊的資料本來就已經在 app 裡了。
+    # op-system repo 的資料由排程（performance-report.yml）同步。
+    result = op_data_sync.push_dashboard_data(
+        token=token, message="Sync performance report data (op-system 手動更新)",
+        repos=("jenny-smart/tool-system",),
+    )
     st.session_state["op_data_sync_result"] = result
 
 
@@ -99,6 +106,6 @@ if _sync_result:
     if _failed:
         st.warning("資料同步到 GitHub 未完成：" + "；".join(_failed))
     else:
-        st.success("已同步資料到 op-system 與 tool-system：" + "；".join(f"{k.split('/')[-1]} {v}" for k, v in _sync_result.items()))
+        st.success("已同步資料到 tool-system：" + "；".join(f"{k.split('/')[-1]} {v}" for k, v in _sync_result.items()))
 report_page.render_report(run_script=run_script, add_log=add_log)
 st.caption(f"版本 {OPAPP_VERSION}")
