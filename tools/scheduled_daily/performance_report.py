@@ -1098,9 +1098,10 @@ def build_region4_df(region2_df: pd.DataFrame) -> pd.DataFrame:
     total_row = pd.DataFrame([{
         "城市": "加總",
         "本月加總": bm_sum,
-        "本月佔比": 1,
+        # 加總為 0 時佔比顯示 0%，不顯示 100%。
+        "本月佔比": 1 if bm_sum else 0,
         "次月加總": nm_sum,
-        "次月佔比": 1,
+        "次月佔比": 1 if nm_sum else 0,
         "本月家電加總": region4["本月家電加總"].sum(),
         "次月家電加總": region4["次月家電加總"].sum(),
         "儲值金": region4["儲值金"].sum(),
@@ -1310,7 +1311,14 @@ def save_extended_report(raw_df, order_rows, reserve_records, month_ranges, orde
                 newest = history_frame.to_dict("records")[0]
                 newest["id"] += f"-{uuid4().hex}"
                 history[name] = [newest, *history.get(name, [])]
-            payload.update(updated_at=timestamp, summary=summary.to_dict("records"), history=history)
+            # 2026-12-01：一起存下次次月／次次次月實際是哪個月，畫面換月後才不會把舊資料掛到下一個月份底下。
+            summary_months = {
+                name: month for name, (month, _, _) in zip(EXTENDED_PERIOD_NAMES, month_ranges[2:4])
+            }
+            payload.update(
+                updated_at=timestamp, summary=summary.to_dict("records"),
+                summary_months=summary_months, history=history,
+            )
         if order_rows is not None:
             orders = build_order_date_summaries_from_report_rows(order_rows, month_ranges)
             payload.update(
