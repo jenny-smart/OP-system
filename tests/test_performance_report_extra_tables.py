@@ -232,3 +232,41 @@ def test_reserve_hours_and_net_performance():
         reserve = reserve_df[reserve_df["地區"] == city].iloc[0]["2026/08保留單業績"]
         net = net_df[net_df["地區"] == city].iloc[0]["2026/08業績－保留單業績"]
         assert gross - reserve == net
+
+
+def test_extended_report_saves_actual_months(tmp_path, monkeypatch):
+    output = tmp_path / "report.json"
+    monkeypatch.setattr(report, "EXTENDED_REPORT_FILE", output)
+    monkeypatch.setattr(report, "now_dt", lambda: datetime(2026, 11, 27, 14, 31))
+    ranges = report.get_order_service_month_ranges("2026-11-27")
+    raw = pd.DataFrame([
+        {"城市": "台北", "月份": "2027/01", "服務": "居家清潔", "收入類型": "現金收入",
+         "已付款": 100, "待付款": 0},
+    ])
+    report.save_extended_report(raw, None, None, ranges, None, None)
+    saved = json.loads(output.read_text(encoding="utf-8"))
+    assert saved["summary_months"] == {"次次月": "2027/01", "次次次月": "2027/02"}
+
+
+def test_extended_summary_months_falls_back_to_history():
+    from tools.performance_report_ui.report_page import extended_summary_months
+
+    legacy = {"history": {
+        "次次月": [{"統計月份": "2027/01"}, {"統計月份": "2026/12"}],
+        "次次次月": [{"統計月份": "2027/02"}],
+    }}
+    assert extended_summary_months(legacy) == {"次次月": "2027/01", "次次次月": "2027/02"}
+    # 新版欄位優先
+    assert extended_summary_months({**legacy, "summary_months": {"次次月": "2027/02", "次次次月": "2027/03"}}) == {
+        "次次月": "2027/02", "次次次月": "2027/03",
+    }
+    assert extended_summary_months({}) == {}
+
+
+def test_total_ratio_is_zero_when_month_has_no_sales():
+    raw = pd.DataFrame(columns=["城市", "月份", "服務", "收入類型", "已付款", "待付款"])
+    df4 = report.build_region4_df(report.build_region2_df(raw))
+    total = df4[df4["城市"] == "加總"].iloc[0]
+    assert total["本月加總"] == 0
+    assert total["本月佔比"] == 0
+    assert total["次月佔比"] == 0

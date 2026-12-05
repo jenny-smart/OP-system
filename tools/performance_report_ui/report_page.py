@@ -110,6 +110,22 @@ def _report_month_labels(base=None) -> dict:
     return labels
 
 
+def extended_summary_months(extended: dict) -> dict:
+    """次次月／次次次月的 summary 實際是哪個月（例如 {"次次月": "2027/02"}）。
+
+    新版 report.json 有 summary_months；舊版沒有，就用 history 最新一筆的「統計月份」推回來。
+    推不出來的就不放，畫面會當作過期處理。
+    """
+    months = dict(extended.get("summary_months") or {})
+    history = extended.get("history") or {}
+    for name in ("次次月", "次次次月"):
+        if name not in months and history.get(name):
+            month = history[name][0].get("統計月份")
+            if month:
+                months[name] = str(month)
+    return months
+
+
 def _split_month_header(col, month_labels=None, sub_renames=None):
     """欄名拆成（月份, 副標題）：「2026/12待付款」→（2026/12, 待付款）、
     「次月加總」→（2026/12, 加總）；拆不了回傳 None。"""
@@ -412,6 +428,22 @@ def render_report(run_script, add_log=None, on_back=None, standalone_link: str |
 
     periods = ("次次月", "次次次月")
     additional = pd.DataFrame(extended.get("summary", []))
+    stale_periods = [
+        name for name in periods
+        if extended_summary_months(extended).get(name) != month_labels[name]
+    ]
+    if not additional.empty and stale_periods:
+        # 換月後 extended 還沒重算：舊的次次月其實是上個月算的，不能掛到新的月份表頭底下。
+        additional = additional.drop(
+            columns=[f"{name}{field}" for name in stale_periods for field in ("加總", "佔比")],
+            errors="ignore",
+        )
+        st.warning(
+            "、".join(month_labels[name] for name in stale_periods)
+            + " 的業績還是上次換月前算的，已先隱藏；請按「🔄 更新目前總表」重新計算。"
+        )
+        if len(additional.columns) <= 1:
+            additional = pd.DataFrame()
     extra_columns = [f"{name}{field}" for name in periods for field in ("加總", "佔比")]
     summary = df4.copy()
     if not additional.empty:
@@ -420,7 +452,8 @@ def render_report(run_script, add_log=None, on_back=None, standalone_link: str |
         summary = summary.merge(additional, on="城市", how="left", validate="one_to_one")
         position = summary.columns.get_loc("次月佔比") + 1
         old_columns = [col for col in summary if col not in extra_columns]
-        summary = summary[old_columns[:position] + extra_columns + old_columns[position:]]
+        present_extra = [col for col in extra_columns if col in summary.columns]
+        summary = summary[old_columns[:position] + present_extra + old_columns[position:]]
 
     order_tables = {
         "待付款": order_date_df,
