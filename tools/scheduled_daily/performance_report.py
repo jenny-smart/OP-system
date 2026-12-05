@@ -1889,7 +1889,9 @@ def generate_sales_report(
     if update_scope not in {"all", "current", "reserve"}:
         raise ValueError("不支援的業績報表更新範圍")
     reserve_only = update_scope == "reserve"
-    web_report = trigger == "dashboard" and persist_dashboard
+    # 2026-12-05 Jenny：排程也要算次次月／次次次月與保留單明細（tool_report_extended），
+    # 否則手動更新只推 tool-system，op-system repo 的 extended 停在換月前，app 重新載入後 2027/02、03 會被隱藏。
+    web_report = trigger in ("dashboard", "schedule") and persist_dashboard
 
     ensure_dirs()
     (m_start, m_end), (n_start, n_end) = get_ranges()
